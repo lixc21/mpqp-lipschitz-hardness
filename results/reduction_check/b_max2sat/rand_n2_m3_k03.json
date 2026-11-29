@@ -1,0 +1,52 @@
+{
+ "panel": "b",
+ "source": "MAX-2SAT",
+ "formula": "rand n=2 m=3",
+ "n": 2,
+ "m": 3,
+ "clauses": [
+  [
+   [
+    2,
+    true
+   ],
+   [
+    1,
+    false
+   ]
+  ],
+  [
+   [
+    2,
+    true
+   ],
+   [
+    1,
+    true
+   ]
+  ],
+  [
+   [
+    2,
+    true
+   ],
+   [
+    2,
+    true
+   ]
+  ]
+ ],
+ "max2sat": 3,
+ "k": 3,
+ "certified": true,
+ "cells": 8,
+ "n_x": 1,
+ "n_z": 24,
+ "n_c": 48,
+ "D": 5,
+ "LPi2": "64/1",
+ "ratio": 1.0,
+ "ratio_hi": 1.0,
+ "predicted_ratio": 1,
+ "time": 0.04184603691101074
+}

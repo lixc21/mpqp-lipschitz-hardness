@@ -1,0 +1,10 @@
+# exact arithmetic: standard library (fractions) and sympy (real-root isolation)
+sympy>=1.12
+# floating-point LP that proposes full-dimensionality certificates (verified exactly) and DARE cross-check
+numpy>=1.26
+scipy>=1.11
+# floating-point QP cross-checks in the tests (gurobipy is used instead when available)
+clarabel>=0.9
+pytest>=8
+# figure
+matplotlib>=3.8

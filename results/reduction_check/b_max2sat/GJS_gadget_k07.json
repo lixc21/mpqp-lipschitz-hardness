@@ -1,0 +1,122 @@
+{
+ "panel": "b",
+ "source": "MAX-2SAT",
+ "formula": "GJS gadget",
+ "n": 4,
+ "m": 10,
+ "clauses": [
+  [
+   [
+    1,
+    false
+   ],
+   [
+    1,
+    false
+   ]
+  ],
+  [
+   [
+    2,
+    false
+   ],
+   [
+    2,
+    false
+   ]
+  ],
+  [
+   [
+    3,
+    false
+   ],
+   [
+    3,
+    false
+   ]
+  ],
+  [
+   [
+    4,
+    false
+   ],
+   [
+    4,
+    false
+   ]
+  ],
+  [
+   [
+    1,
+    true
+   ],
+   [
+    2,
+    true
+   ]
+  ],
+  [
+   [
+    1,
+    true
+   ],
+   [
+    3,
+    true
+   ]
+  ],
+  [
+   [
+    2,
+    true
+   ],
+   [
+    3,
+    true
+   ]
+  ],
+  [
+   [
+    1,
+    false
+   ],
+   [
+    4,
+    true
+   ]
+  ],
+  [
+   [
+    2,
+    false
+   ],
+   [
+    4,
+    true
+   ]
+  ],
+  [
+   [
+    3,
+    false
+   ],
+   [
+    4,
+    true
+   ]
+  ]
+ ],
+ "max2sat": 7,
+ "k": 7,
+ "certified": true,
+ "cells": 32,
+ "n_x": 1,
+ "n_z": 61,
+ "n_c": 122,
+ "D": 7,
+ "LPi2": "1024/1",
+ "ratio": 1.0,
+ "ratio_hi": 1.0,
+ "predicted_ratio": 1,
+ "time": 0.4601597785949707
+}

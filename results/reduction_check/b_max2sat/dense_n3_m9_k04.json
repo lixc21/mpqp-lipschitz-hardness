@@ -1,0 +1,112 @@
+{
+ "panel": "b",
+ "source": "MAX-2SAT",
+ "formula": "dense n=3 m=9",
+ "n": 3,
+ "m": 9,
+ "clauses": [
+  [
+   [
+    3,
+    false
+   ],
+   [
+    1,
+    false
+   ]
+  ],
+  [
+   [
+    3,
+    false
+   ],
+   [
+    3,
+    true
+   ]
+  ],
+  [
+   [
+    2,
+    false
+   ],
+   [
+    1,
+    true
+   ]
+  ],
+  [
+   [
+    1,
+    false
+   ],
+   [
+    3,
+    true
+   ]
+  ],
+  [
+   [
+    2,
+    true
+   ],
+   [
+    2,
+    false
+   ]
+  ],
+  [
+   [
+    3,
+    true
+   ],
+   [
+    1,
+    true
+   ]
+  ],
+  [
+   [
+    3,
+    true
+   ],
+   [
+    1,
+    true
+   ]
+  ],
+  [
+   [
+    2,
+    false
+   ],
+   [
+    1,
+    false
+   ]
+  ],
+  [
+   [
+    1,
+    false
+   ],
+   [
+    1,
+    false
+   ]
+  ]
+ ],
+ "max2sat": 9,
+ "k": 4,
+ "certified": true,
+ "cells": 16,
+ "n_x": 1,
+ "n_z": 46,
+ "n_c": 92,
+ "D": 6,
+ "LPi2": "30976/1",
+ "ratio": 11.0,
+ "ratio_hi": 11.0,
+ "predicted_ratio": 11,
+ "time": 0.15897822380065918
+}

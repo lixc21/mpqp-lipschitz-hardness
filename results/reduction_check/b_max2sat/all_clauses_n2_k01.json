@@ -1,0 +1,62 @@
+{
+ "panel": "b",
+ "source": "MAX-2SAT",
+ "formula": "all clauses n=2",
+ "n": 2,
+ "m": 4,
+ "clauses": [
+  [
+   [
+    1,
+    false
+   ],
+   [
+    2,
+    false
+   ]
+  ],
+  [
+   [
+    1,
+    false
+   ],
+   [
+    2,
+    true
+   ]
+  ],
+  [
+   [
+    1,
+    true
+   ],
+   [
+    2,
+    false
+   ]
+  ],
+  [
+   [
+    1,
+    true
+   ],
+   [
+    2,
+    true
+   ]
+  ]
+ ],
+ "max2sat": 3,
+ "k": 1,
+ "certified": true,
+ "cells": 8,
+ "n_x": 1,
+ "n_z": 23,
+ "n_c": 46,
+ "D": 5,
+ "LPi2": "1600/1",
+ "ratio": 5.0,
+ "ratio_hi": 5.0,
+ "predicted_ratio": 5,
+ "time": 0.03820538520812988
+}

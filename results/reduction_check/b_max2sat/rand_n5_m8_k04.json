@@ -1,0 +1,102 @@
+{
+ "panel": "b",
+ "source": "MAX-2SAT",
+ "formula": "rand n=5 m=8",
+ "n": 5,
+ "m": 8,
+ "clauses": [
+  [
+   [
+    2,
+    true
+   ],
+   [
+    3,
+    true
+   ]
+  ],
+  [
+   [
+    3,
+    true
+   ],
+   [
+    5,
+    false
+   ]
+  ],
+  [
+   [
+    3,
+    true
+   ],
+   [
+    5,
+    false
+   ]
+  ],
+  [
+   [
+    5,
+    true
+   ],
+   [
+    5,
+    true
+   ]
+  ],
+  [
+   [
+    4,
+    true
+   ],
+   [
+    3,
+    false
+   ]
+  ],
+  [
+   [
+    3,
+    true
+   ],
+   [
+    2,
+    false
+   ]
+  ],
+  [
+   [
+    1,
+    true
+   ],
+   [
+    1,
+    true
+   ]
+  ],
+  [
+   [
+    1,
+    true
+   ],
+   [
+    3,
+    true
+   ]
+  ]
+ ],
+ "max2sat": 8,
+ "k": 4,
+ "certified": true,
+ "cells": 64,
+ "n_x": 1,
+ "n_z": 65,
+ "n_c": 130,
+ "D": 8,
+ "LPi2": "331776/1",
+ "ratio": 9.0,
+ "ratio_hi": 9.0,
+ "predicted_ratio": 9,
+ "time": 1.1671195030212402
+}

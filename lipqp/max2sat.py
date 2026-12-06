@@ -1,237 +1,129 @@
-"""Lemma 4 (MAX-2SAT networks F_C and H_{C,k}; lem:max2sat, Sec. V-B), built layer by layer on
-top of the one-dimensional encoder of Lemma 3 (lem:encoder), and an exact check of the lemma.
-Standard library only:
-    python lipqp/max2sat.py
-Clauses are random pairs of literals, including l'=l and {s_i, not s_i}; plus the
-10-clause gadget of Garey-Johnson-Stockmeyer.
+"""Definition 2 and Lemma 4 (Section V-A): scalar-input MAX-2SAT network F_{C,k}.
 
-Network (layer by layer, as in the proofs of Lemmas 3 and 4):
-  hidden layers 1..n+1 : encoder E_n = (chi_1..chi_n, T_{n+1}) as pairs (a,e)
-  hidden layer n+2     : per clause l or l':  ReLU(y_l), ReLU(y_l' - y_l)  (zero if l'=l)
-                         [H only] 2k-1 copies of ReLU(y_{n+1})
-  hidden layer n+3     : [H only] ReLU(2*sum(clause neurons) - sum(copies))
-  y_l = y_i (l = s_i) or y_{n+1} - y_i (l = not s_i), y = E_n(x).
+A MAX-2SAT formula C is a list of m two-literal clauses (l, l'), where l' = l is allowed.
+Each literal is encoded as a pair (var_index, negated) with 1 <= var_index <= n and negated
+a bool: (i, False) represents s_i and (i, True) represents not s_i.
 
-Checks, for every instance:
-  (0) all nonzero weights in {+-1,+-2,+-4}, all biases in {0,-1};
-  (1) no hidden pre-activation changes sign strictly inside any cell of the grid
-      2^{-(n+1)} Z on [0,1]  => the network is affine on each cell (exact proof
-      for this instance), so grid slopes are all slopes;
-  (2) on I_j: F = q(gc(j)) * T_{n+1}  at all grid points;
-  (3) Lip_[0,1](F) = 2^{n+1} * MAX2SAT(phi);
-  (4) Lip_[0,1](H_k) = 2^{n+1} * max(0, 2*MAX2SAT - 2k + 1) for the tested k;
-  (5) depth n+2 (F) or n+3 (H); 2l neurons in layer l <= n+1; widths as in Lemma 4;
-  (6) H_k is positive somewhere on [0,1] iff MAX2SAT >= k.
+Given (C, k) with 1 <= k <= m, `build_max2sat_net(n, clauses, k)` stacks two zero-bias hidden
+layers on top of the Gray-code encoder E_n of Lemma 3 (`lipqp.encoder.build_encoder`), merging
+E_n's affine readout directly into layer n + 2:
+  - Hidden layer n + 2: for each clause (l, l'), ReLU(chi_l) and (if l' != l) ReLU(chi_{l'} - chi_l),
+    plus 2 k - 1 copies of ReLU(T_{n+1}) (keeping all weights in {-4, ..., 4}).
+  - Hidden layer n + 3: one neuron ReLU(2 * sum(clause neurons) - sum(copies)).
+  - Output layer: passes that single neuron through with weight 1 and bias 0.
+
+The resulting network F_{C,k} : [0, 1] -> R has n + 3 hidden layers, at most
+(n + 1)(n + 2) + 4 m hidden neurons, integer weights and biases in {-4, ..., 4}, and satisfies
+    Lip(F_{C,k}) = 2^(n + 1) * max{0, 2 * MAX2SAT(C) - 2 k + 1},
+which equals 0 if MAX2SAT(C) < k and is at least 2^(n + 1) if MAX2SAT(C) >= k.
 """
-from fractions import Fraction as Fr
 import itertools
-import random
-import sys
+
+from .encoder import build_encoder
+from .network import SparseBuilder
 
 
-def relu(t):
-    return t if t > 0 else Fr(0)
+def _validate_clauses(n, clauses):
+    assert n >= 1, "n must be at least 1"
+    for cl in clauses:
+        assert len(cl) == 2, f"each MAX-2SAT clause must have two literals, got {cl!r}"
+        for var, neg in cl:
+            assert 1 <= var <= n and isinstance(neg, bool), f"invalid literal {(var, neg)!r}"
 
 
-def build_encoder(n):
-    """Return list of hidden layers; each layer = list of neurons (weights dict, bias).
-    Neuron inputs refer to indices of the previous layer ('x' for layer 1).
-    Also return readout: dict name -> {index_in_last_layer: weight}."""
-    layers = []
-    # layer 1: main pair only
-    layers.append([({'x': Fr(2)}, Fr(0)), ({'x': Fr(2)}, Fr(-1))])
-    main = (0, 1)              # indices of (a_l, e_l) in current layer
-    chains = {}                # k -> (idx_a, idx_e) of its latest pair
-    for ell in range(2, n + 2):
-        prev_main = main
-        layer = []
-        # main pair: reads 2T_{l-1} = 2a - 4e
-        w = {prev_main[0]: Fr(2), prev_main[1]: Fr(-4)}
-        layer.append((dict(w), Fr(0)))
-        layer.append((dict(w), Fr(-1)))
-        new_main = (0, 1)
-        new_chains = {}
-        # continuing chains
-        for k, (ia, ie) in sorted(chains.items()):
-            w = {ia: Fr(2), ie: Fr(-4)}
-            layer.append((dict(w), Fr(0)))
-            layer.append((dict(w), Fr(-1)))
-            new_chains[k] = (len(layer) - 2, len(layer) - 1)
-        # chain k starts in layer n-k+2, reading r_k = e_{n-k+1} = prev main e
-        k = n - ell + 2
-        if 1 <= k <= n:
-            w = {prev_main[1]: Fr(2)}
-            layer.append((dict(w), Fr(0)))
-            layer.append((dict(w), Fr(-1)))
-            new_chains[k] = (len(layer) - 2, len(layer) - 1)
-        layers.append(layer)
-        main, chains = new_main, new_chains
-    assert len(layers) == n + 1
-    for ell, layer in enumerate(layers, 1):
-        assert len(layer) == 2 * ell, (ell, len(layer))
-    assert sorted(chains) == list(range(1, n + 1))
-    # readouts y_1..y_n = chi_k, y_{n+1} = T_{n+1}; each = a - 2e
-    readout = {}
-    for k, (ia, ie) in chains.items():
-        readout[k] = {ia: Fr(1), ie: Fr(-2)}
-    readout[n + 1] = {main[0]: Fr(1), main[1]: Fr(-2)}
-    return layers, readout
+def _lincomb(d1, d2, coeff=1):
+    out = dict(d1)
+    for idx, val in d2.items():
+        out[idx] = out.get(idx, 0) + coeff * val
+    return {idx: val for idx, val in out.items() if val != 0}
 
 
-def add(d, e, c=Fr(1)):
-    out = dict(d)
-    for key, v in e.items():
-        out[key] = out.get(key, Fr(0)) + c * v
-    return {key: v for key, v in out.items() if v != 0}
-
-
-def literal(lit, readout, n):
-    i, neg = lit                    # variable index 1..n, negated?
+def _literal_weights(lit, readout, n):
+    var, neg = lit
     if not neg:
-        return dict(readout[i])
-    return add(readout[n + 1], readout[i], Fr(-1))
+        return dict(readout[var])
+    return _lincomb(readout[n + 1], readout[var], coeff=-1)
 
 
-def build_net(n, clauses, k=None):
-    layers, readout = build_encoder(n)
-    clause_layer = []
+def count_satisfied(assignment, clauses):
+    """Number of clauses in `clauses` satisfied by Boolean vector `assignment` in {0, 1}^n."""
+    total = 0
     for cl in clauses:
-        l1 = literal(cl[0], readout, n)
-        clause_layer.append((l1, Fr(0)))
-        if cl[-1] != cl[0]:          # as in the proof: no second neuron if l' = l
-            l2 = literal(cl[-1], readout, n)
-            clause_layer.append((add(l2, l1, Fr(-1)), Fr(0)))
-    nclause = len(clause_layer)
-    if k is not None:
-        for _ in range(2 * k - 1):
-            clause_layer.append((dict(readout[n + 1]), Fr(0)))
-    layers.append(clause_layer)
-    if k is None:
-        out = {i: Fr(1) for i in range(nclause)}
-    else:
-        w = {i: Fr(2) for i in range(nclause)}
-        for i in range(nclause, len(clause_layer)):
-            w[i] = Fr(-1)
-        layers.append([(w, Fr(0))])
-        out = {0: Fr(1)}
-    return layers, out
+        if any((assignment[i - 1] == 0) if neg else (assignment[i - 1] == 1) for i, neg in cl):
+            total += 1
+    return total
 
 
-def forward(layers, out, x, record=None):
-    h = None
-    for li, layer in enumerate(layers):
-        new = []
-        for ni, (w, b) in enumerate(layer):
-            if li == 0:
-                p = w['x'] * x + b
-            else:
-                p = sum((c * h[j] for j, c in w.items()), Fr(0)) + b
-            if record is not None:
-                record.append(p)
-            new.append(relu(p))
-        h = new
-    return sum((c * h[j] for j, c in out.items()), Fr(0))
+def max2sat_value(n, clauses):
+    """Exact maximum number of satisfiable clauses MAX2SAT(C) by enumeration over {0, 1}^n."""
+    _validate_clauses(n, clauses)
+    return max(count_satisfied(s, clauses) for s in itertools.product((0, 1), repeat=n))
 
 
-def T(m, x):
-    for _ in range(m):
-        x = 2 * x if x <= Fr(1, 2) else 2 - 2 * x
-    return x
-
-
-def gc(j, n):
-    return [((j >> (k - 1)) & 1) ^ ((j >> k) & 1) for k in range(1, n + 1)]
-
-
-def q(s, clauses):
-    cnt = 0
-    for cl in clauses:
-        if any((s[i - 1] == 0) if neg else (s[i - 1] == 1) for i, neg in cl):
-            cnt += 1
-    return cnt
-
-
-def check(n, clauses, ks):
+def build_max2sat_net(n, clauses, k):
+    """Construct the scalar-input ReLU network F_{C,k} : [0, 1] -> R of Lemma 4 as a ReLUNet."""
+    _validate_clauses(n, clauses)
     m = len(clauses)
-    best = max(q(list(s), clauses) for s in itertools.product([0, 1], repeat=n))
-    N = 2 ** (n + 1)
-    grid = [Fr(i, N) for i in range(N + 1)]
-    results = {}
-    for k in [None] + ks:
-        layers, out = build_net(n, clauses, k)
-        # (0) weights and biases
-        for layer in layers:
-            for w, b in layer:
-                assert all(v in (-4, -2, -1, 1, 2, 4) for v in w.values()), w
-                assert b in (0, -1)
-        assert all(v in (-4, -2, -1, 1, 2, 4) for v in out.values())
-        vals, recs = [], []
-        for x in grid:
-            r = []
-            vals.append(forward(layers, out, x, r))
-            recs.append(r)
-        # (1) affine on every grid cell
-        for t in range(N):
-            for p0, p1 in zip(recs[t], recs[t + 1]):
-                assert not (p0 > 0 and p1 < 0) and not (p0 < 0 and p1 > 0), \
-                    ("kink inside cell", n, k, t)
-        slopes = [abs((vals[t + 1] - vals[t]) * N) for t in range(N)]
-        lip = max(slopes)
-        if k is None:
-            # (2) identity on each atomic interval I_j = [2j, 2j+2] / N
-            for t, x in enumerate(grid):
-                j = min(t // 2, 2 ** n - 1)
-                cand = [j] if t % 2 else [jj for jj in (t // 2 - 1, t // 2) if 0 <= jj < 2 ** n]
-                for jj in cand:
-                    assert vals[t] == q(gc(jj, n), clauses) * T(n + 1, x), (n, t, jj)
-            # (3)
-            assert lip == 2 ** (n + 1) * best, (lip, best)
-        else:
-            # (4)
-            assert lip == 2 ** (n + 1) * max(0, 2 * best - 2 * k + 1), (k, lip, best)
-            # (6) positive somewhere on [0,1] iff MAX2SAT >= k (max of a PL function with
-            #     kinks on the grid is attained on the grid)
-            assert (max(vals) > 0) == (best >= k), (k, max(vals), best)
-        # (5) depth and widths as stated in the lemma
-        m = len(clauses)
-        assert len(layers) == (n + 2 if k is None else n + 3)
-        for ell in range(1, n + 2):
-            assert len(layers[ell - 1]) == 2 * ell
-        assert len(layers[n + 1]) <= (2 * m if k is None else 2 * m + 2 * k - 1)
-        if k is not None:
-            assert len(layers[n + 2]) == 1
-        results[k] = lip
-    return best, results
+    assert 1 <= k <= m, f"threshold k must lie in 1..{m}, got {k}"
+
+    enc = build_encoder(n)
+    readout = enc.readout
+    sb = SparseBuilder(1)
+    for layer in enc.builder.layers:
+        sb.add_layer(layer)
+
+    # Hidden layer n + 2 (zero biases): clause neurons plus 2k - 1 copies of ReLU(T_{n+1})
+    clause_layer = []
+    for l1, l2 in clauses:
+        w1 = _literal_weights(l1, readout, n)
+        clause_layer.append((w1, 0))
+        if l2 != l1:
+            w2 = _literal_weights(l2, readout, n)
+            clause_layer.append((_lincomb(w2, w1, coeff=-1), 0))
+    n_clause_neurons = len(clause_layer)
+    for _ in range(2 * k - 1):
+        clause_layer.append((dict(readout[n + 1]), 0))
+    sb.add_layer(clause_layer)
+
+    # Hidden layer n + 3 (one neuron, zero bias) and identity output layer
+    thr_weights = {i: 2 for i in range(n_clause_neurons)}
+    for i in range(n_clause_neurons, len(clause_layer)):
+        thr_weights[i] = -1
+    sb.add_layer([(thr_weights, 0)])
+    sb.out = [({0: 1}, 0)]
+    return sb.to_net()
 
 
-def random_instance(n, m, rng):
-    clauses = []
-    for _ in range(m):
-        i, j = rng.randint(1, n), rng.randint(1, n)   # same variable allowed
-        clauses.append(((i, rng.random() < 0.5), (j, rng.random() < 0.5)))
-    return clauses
+def random_formula(n, m, rng, require_all_vars=False):
+    """Sample a random list of m two-literal clauses over n variables (l' = l allowed)."""
+    assert n >= 1 and m >= 1
+    if require_all_vars:
+        assert n <= 2 * m, "cannot cover n variables with fewer than n/2 two-literal clauses"
+    while True:
+        clauses = [
+            ((rng.randint(1, n), rng.random() < 0.5), (rng.randint(1, n), rng.random() < 0.5))
+            for _ in range(m)
+        ]
+        if not require_all_vars:
+            return clauses
+        used = {v for cl in clauses for v, _ in cl}
+        if len(used) == n:
+            return clauses
 
 
-def main():
-    rng = random.Random(20261128)
-    count = 0
-    for n in range(1, 8):
-        for trial in range(25 if n <= 4 else (8 if n <= 6 else 4)):
-            m = rng.randint(1, 3 * n + 2)
-            clauses = random_instance(n, m, rng)
-            ks = sorted(set([1, m] + [rng.randint(1, m) for _ in range(2)]))
-            best, res = check(n, clauses, ks)
-            count += 1
-    # GJS-style gadget instance: 10 clauses from (a or b or c)
+def gjs_formula():
+    """The 4-variable, 10-clause MAX-2SAT formula from Garey, Johnson, and Stockmeyer (1976)
+    representing one 3SAT clause (a or b or c) with auxiliary variable d; MAX2SAT = 7."""
     a, b, c, d = 1, 2, 3, 4
-    gjs = [((a, False),), ((b, False),), ((c, False),), ((d, False),),
-           ((a, True), (b, True)), ((a, True), (c, True)), ((b, True), (c, True)),
-           ((a, False), (d, True)), ((b, False), (d, True)), ((c, False), (d, True))]
-    best, res = check(4, gjs, list(range(1, 11)))
-    assert best == 7, best
-    count += 1
-    print(f"OK: {count} instances, n=1..7, all checks (0)-(6) passed; GJS gadget MAX2SAT=7")
-
-
-if __name__ == '__main__':
-    sys.exit(main())
+    return [
+        ((a, False), (a, False)),
+        ((b, False), (b, False)),
+        ((c, False), (c, False)),
+        ((d, False), (d, False)),
+        ((a, True), (b, True)),
+        ((a, True), (c, True)),
+        ((b, True), (c, True)),
+        ((a, False), (d, True)),
+        ((b, False), (d, True)),
+        ((c, False), (d, True)),
+    ]

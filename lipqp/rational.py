@@ -1,9 +1,8 @@
 """Exact rational linear algebra on small dense matrices (lists of Fractions).
 
-Everything that the paper states as an identity is checked with these routines,
-so no floating point enters an exact check.  The only non-elementary routine is
-`eig_max_interval`, which isolates the largest eigenvalue of a symmetric rational
-matrix by exact real-root isolation of its characteristic polynomial (sympy).
+Every algebraic identity and inequality verified by the package is checked using these routines,
+without floating-point rounding. Largest eigenvalues of symmetric rational matrices are enclosed
+by exact real-root isolation of the characteristic polynomial via SymPy.
 """
 from fractions import Fraction
 from math import gcd, isqrt
@@ -12,10 +11,11 @@ Fr = Fraction
 
 
 class SingularMatrixError(ValueError):
-    pass
+    """Raised when solving a linear system with a singular coefficient matrix."""
 
 
 def frac(x):
+    """Convert a number or string to an exact Fraction."""
     return x if isinstance(x, Fraction) else Fraction(x)
 
 
@@ -62,7 +62,7 @@ def scale(c, A):
 
 
 def block(rows_of_blocks):
-    """Assemble a block matrix from a list of block rows (each a list of matrices)."""
+    """Assemble a block matrix from a list of block rows."""
     out = []
     for brow in rows_of_blocks:
         height = len(brow[0])
@@ -88,7 +88,7 @@ def is_zero(A):
 
 
 def solve(A, B):
-    """Solve A X = B exactly (A square, B a matrix).  Raises SingularMatrixError."""
+    """Solve A X = B exactly over Q (A square, B a matrix). Raises SingularMatrixError."""
     n = len(A)
     k = len(B[0]) if B else 0
     M = [list(map(frac, A[i])) + list(map(frac, B[i])) for i in range(n)]
@@ -112,6 +112,7 @@ def inv(A):
 
 
 def rank(A):
+    """Exact rank of a rational matrix."""
     if not A:
         return 0
     M = [list(map(frac, row)) for row in A]
@@ -137,8 +138,11 @@ def is_symmetric(A):
 
 
 def is_positive_definite(A):
-    """Exact test for a symmetric rational matrix: all pivots of the LDL^T
-    factorization without pivoting are positive (Sylvester's criterion)."""
+    """Exact positive-definiteness test for a symmetric rational matrix (Sylvester's criterion).
+
+    Performs Gaussian elimination without pivoting and halts at the first nonpositive pivot,
+    avoiding division by zero.
+    """
     assert is_symmetric(A)
     M = [list(map(frac, row)) for row in A]
     n = len(M)
@@ -153,17 +157,38 @@ def is_positive_definite(A):
 
 
 def ceil_frac(q):
+    """Exact ceiling of a rational number."""
     q = frac(q)
     return -((-q.numerator) // q.denominator)
 
 
 def floor_frac(q):
+    """Exact floor of a rational number."""
     q = frac(q)
     return q.numerator // q.denominator
 
 
+def ceil_log2(q):
+    """Exact integer ceil(log2(q)) for a positive rational q (no floating-point overflow)."""
+    q = frac(q)
+    assert q > 0
+    p, d = q.numerator, q.denominator
+    k = p.bit_length() - d.bit_length()
+    if k >= 0:
+        while (d << k) < p:
+            k += 1
+        while k > 0 and (d << (k - 1)) >= p:
+            k -= 1
+        return k
+    while (p << (-k)) > d:
+        k += 1
+    while (p << (1 - k)) <= d:
+        k -= 1
+    return k
+
+
 def sqrt_bounds(q, bits=128):
-    """Rationals lo <= sqrt(q) <= hi with hi - lo = 2^-bits (q >= 0)."""
+    """Rationals lo <= sqrt(q) <= hi with hi - lo = 2^(-bits) for q >= 0."""
     q = frac(q)
     assert q >= 0
     a = isqrt((q.numerator << (2 * bits)) // q.denominator)
@@ -171,8 +196,7 @@ def sqrt_bounds(q, bits=128):
 
 
 def primitive_row(g, h):
-    """Scale the inequality g^T x <= h by a positive rational so that all numbers are
-    coprime integers (does not change the inequality)."""
+    """Scale g^T x <= h by a positive rational so that all entries are coprime integers."""
     vals = [frac(v) for v in g] + [frac(h)]
     den = 1
     for v in vals:
@@ -188,9 +212,8 @@ def primitive_row(g, h):
 
 
 def eig_max_interval(S, eps=Fr(1, 1 << 100)):
-    """Exact isolating interval [lo, hi] (rational, hi - lo <= eps) of the largest
-    eigenvalue of the symmetric rational matrix S (real-root isolation of the
-    characteristic polynomial; sympy)."""
+    """Exact rational isolating interval [lo, hi] (hi - lo <= eps) for lambda_max(S),
+    where S is a symmetric rational matrix (via SymPy real-root isolation)."""
     import sympy as sp
 
     assert is_symmetric(S)
@@ -205,7 +228,7 @@ def eig_max_interval(S, eps=Fr(1, 1 << 100)):
 
 
 def norm2_sq_interval(K, eps=Fr(1, 1 << 100)):
-    """Exact interval for ||K||_2^2 = lambda_max(K K^T) (or K^T K, whichever is smaller)."""
+    """Exact rational interval for ||K||_2^2 = lambda_max(K K^T) (or K^T K, whichever is smaller)."""
     if not K or not K[0]:
         return Fr(0), Fr(0)
     if len(K) <= len(K[0]):
@@ -218,12 +241,12 @@ def norm2_sq_interval(K, eps=Fr(1, 1 << 100)):
 
 
 def bitlen_int(a):
-    """Schrijver encoding length of an integer: 1 + ceil(log2(|a| + 1))."""
+    """Binary encoding length of an integer a: 1 + ceil(log2(|a| + 1))."""
     return 1 + abs(int(a)).bit_length()
 
 
 def bitlen(q):
-    """Schrijver encoding length of a rational p/q (lowest terms):
+    """Binary encoding length of a reduced fraction p/q (q >= 1), as in Section II-A:
     1 + ceil(log2(|p| + 1)) + ceil(log2(q + 1))."""
     q = frac(q)
     return 1 + abs(q.numerator).bit_length() + q.denominator.bit_length()

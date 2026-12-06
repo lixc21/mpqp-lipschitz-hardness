@@ -1,10 +1,11 @@
-# exact arithmetic: standard library (fractions) and sympy (real-root isolation)
+# Exact real-root isolation for rational spectral-norm intervals (standard library handles Fraction arithmetic)
 sympy>=1.12
-# floating-point LP that proposes full-dimensionality certificates (verified exactly) and DARE cross-check
+# Floating-point LP used only to propose full-dimensionality certificates (all certificates are checked exactly)
 numpy>=1.26
 scipy>=1.11
-# floating-point QP cross-checks in the tests (gurobipy is used instead when available)
+# Optional floating-point QP cross-checks in the test suite (gurobipy is used instead if available)
 clarabel>=0.9
+# Test suite
 pytest>=8
-# figure
+# Figures
 matplotlib>=3.8

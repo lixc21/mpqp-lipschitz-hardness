@@ -1,13 +1,9 @@
-"""Exact analysis of scalar-input ReLU networks on an interval (breakpoint enumeration).
+"""Exact breakpoint tracing for continuous piecewise affine scalar-input ReLU networks.
 
-`trace(net, lo, hi)` returns points lo = t_0 < ... < t_K = hi such that every hidden
-neuron, and the output, is affine on every cell [t_i, t_{i+1}], together with the exact
-values of all hidden layers and of the output at these points.  It is built layer by
-layer: a neuron of layer l is affine on a cell of the refinement for layer l-1, so its
-pre-activation has at most one zero inside the cell, computed exactly; the zeros are
-inserted and the values of the previous layers at the new points are obtained by
-(exact) linear interpolation.  Since the function is continuous and affine on each
-cell, its Lipschitz constant on [lo, hi] is the largest slope (norm) over the cells.
+`trace(net, lo, hi)` partitions [lo, hi] at rational points lo = t_0 < ... < t_K = hi so that
+every hidden neuron (and the output) is affine on each subinterval [t_i, t_{i+1}]. Because the
+map is continuous and piecewise affine, its Euclidean Lipschitz constant on [lo, hi] equals the
+largest Euclidean norm of the slope vector over all subintervals.
 """
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -19,16 +15,17 @@ Fr = Fraction
 
 @dataclass
 class Trace:
-    pts: list                       # increasing Fractions
-    hidden: list                    # hidden[l][i] = h_{first+l+1}(pts[i])  (vectors)
-    out: list                       # out[i] = F(pts[i])
-    first: int = 0                  # hidden layers 1..first were not traced (see start=)
-    pre: list = field(default_factory=list)   # pre[l][i] = pre-activation of layer first+l+1
+    """Exact piecewise affine trace of a scalar-input network on [pts[0], pts[-1]]."""
+
+    pts: list                                   # sorted exact rational breakpoints
+    hidden: list                                # hidden[l][i] = h_{first+l+1}(pts[i])
+    out: list                                   # out[i] = F(pts[i])
+    first: int = 0                              # number of skipped prefix hidden layers
+    pre: list = field(default_factory=list)     # pre[l][i] = pre-activation of layer first+l+1
 
 
 def _insert(pts, arrays, plan):
-    """plan: {cell index i: sorted list of t in (0,1)}.  Insert pts[i] + t (pts[i+1]-pts[i])
-    and linearly interpolated vectors into every array of `arrays` (list of per-point lists)."""
+    """Insert interior points pts[i] + t * (pts[i+1] - pts[i]) via exact linear interpolation."""
     if not plan:
         return pts, arrays
     new_pts = []
@@ -48,7 +45,7 @@ def _insert(pts, arrays, plan):
 
 
 def _crossings(vals):
-    """{cell i: sorted t in (0,1)} where some coordinate changes sign strictly inside the cell."""
+    """Find sorted relative positions t in (0, 1) where any coordinate strictly changes sign."""
     plan = {}
     for i in range(len(vals) - 1):
         ts = set()
@@ -61,13 +58,16 @@ def _crossings(vals):
 
 
 def trace(net, lo=Fr(0), hi=Fr(1), extra=(), start=None, refine_output=False):
-    """Exact breakpoint refinement of a scalar-input network on [lo, hi].
+    """Compute an exact piecewise affine breakpoint partition of `net` on [lo, hi].
 
-    extra: additional points to include.  start = (first, pts, h_first) resumes from the values
-    h_first of hidden layer `first` at the points `pts` (they must be affine between consecutive
-    points), e.g. to reuse the trace of a common prefix of several networks.
-    refine_output: also insert the zeros of the output coordinates (needed by the cellwise
-    KKT certificate of Lemma 2).
+    Parameters
+    ----------
+    extra : iterable of rationals
+        Optional extra grid points to include in the partition.
+    start : tuple (first, pts, h_first), optional
+        Resume tracing from layer `first` given exact hidden values on an affine partition.
+    refine_output : bool
+        If True, also insert zeros of the output entries (used by `certify_interval`).
     """
     if start is None:
         lo, hi = frac(lo), frac(hi)
@@ -98,23 +98,24 @@ def trace(net, lo=Fr(0), hi=Fr(1), extra=(), start=None, refine_output=False):
 
 
 def slopes(pts, vals):
-    """Per-cell slope vectors of the piecewise-linear interpolant of vals at pts."""
-    return [[(b - a) / (pts[i + 1] - pts[i]) for a, b in zip(vals[i], vals[i + 1])]
-            for i in range(len(pts) - 1)]
+    """Slope vectors on each subinterval [pts[i], pts[i+1]]."""
+    return [
+        [(b - a) / (pts[i + 1] - pts[i]) for a, b in zip(vals[i], vals[i + 1])]
+        for i in range(len(pts) - 1)
+    ]
 
 
 def lip_sq(pts, vals):
-    """Exact squared Lipschitz constant (Euclidean norm) of the continuous PWL map that is
-    affine between consecutive points."""
+    """Exact squared Euclidean Lipschitz constant of a continuous piecewise affine map."""
     return max(sum((s * s for s in sl), Fr(0)) for sl in slopes(pts, vals))
 
 
 def lip_scalar(pts, vals):
-    """Exact Lipschitz constant of a scalar continuous PWL map (vals: list of 1-vectors)."""
+    """Exact Lipschitz constant of a scalar-output continuous piecewise affine map."""
     return max(abs(sl[0]) for sl in slopes(pts, vals))
 
 
 def lipschitz(net, lo=Fr(0), hi=Fr(1)):
-    """Exact Lip_[lo,hi](F) for p = 1, and Lip^2 for p > 1."""
+    """Exact Lipschitz constant on [lo, hi] for p = 1, or squared Lipschitz constant for p > 1."""
     tr = trace(net, lo, hi)
     return lip_scalar(tr.pts, tr.out) if net.p == 1 else lip_sq(tr.pts, tr.out)

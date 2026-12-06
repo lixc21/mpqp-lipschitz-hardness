@@ -1,17 +1,13 @@
-"""Lemma 3 (one-dimensional encoder, Sec. V-A).
+"""Lemma 3 (Section V-A): Gray-code tent encoder E_n : [0, 1] -> R^(n + 1).
 
-g(t) = ReLU(2t) - 2 ReLU(2t - 1),  T_k = g^{o k},  I_j = [j 2^-n, (j+1) 2^-n],
-T~_j = T_{n+1}|_{I_j} (atomic tent),  gc_k(j) = j_{k-1} XOR j_k  (reflected Gray code).
+Using the tent map g(t) = ReLU(2t) - 2 ReLU(2t - 1) and T_k = g^{o k}, partition [0, 1] into
+2^n subintervals I_j = [j 2^(-n), (j + 1) 2^(-n)]. On each I_j, T_tilde_j = T_{n+1}|_{I_j} is
+a single tent of height 1 with slopes +/- 2^(n + 1), and gc(j) in {0, 1}^n is the reflected
+Gray code with gc_k(j) = (j_{k-1} + j_k) mod 2 (j_n := 0). The encoder map (9) is
+    E_n(x) = T_tilde_j(x) * (gc(j), 1) = (chi_1(x), ..., chi_n(x), T_{n+1}(x)),   x in I_j.
 
-E_n = (chi_1, ..., chi_n, T_{n+1}) : R -> R^{n+1} with n+1 hidden layers, built as in the
-proof of Lemma 3: hidden layer l (= 1..n+1) holds the main pair
-    a_l = ReLU(2 T_{l-1}),  c_l = ReLU(2 T_{l-1} - 1)      (so T_l = a_l - 2 c_l),
-read from x (weight 2) for l = 1 and from (a_{l-1}, c_{l-1}) with weights (2, -4) otherwise;
-for bit k (= 1..n), the ramp r_k := c_{n-k+1} = ReLU(2 T_{n-k} - 1) of the main chain feeds
-k tent pairs in layers n-k+2..n+1 (first pair: weight 2 on r_k; later pairs: (2, -4) on the
-previous pair), and chi_k := T_k(r_k) is read out as a - 2c from its pair in layer n+1.
-Layer l thus holds l pairs (2l neurons); hidden weights are in {2, -4}, readout weights in
-{1, -2}, biases in {0, -1}.
+The network has n + 1 hidden layers (layer l holds l pairs (a, e), i.e., 2l neurons, for
+(n + 1)(n + 2) hidden neurons total) and integer weights and biases in {-4, ..., 4}.
 """
 from dataclasses import dataclass
 from fractions import Fraction
@@ -22,11 +18,13 @@ Fr = Fraction
 
 
 def g(t):
+    """Tent map g(t) = ReLU(2t) - 2 ReLU(2t - 1) on [0, 1]."""
     t = Fr(t)
     return max(2 * t, Fr(0)) - 2 * max(2 * t - 1, Fr(0))
 
 
 def T(k, t):
+    """Iterated tent map T_k(t) = g(T_{k-1}(t)), with T_0(t) = t."""
     t = Fr(t)
     for _ in range(k):
         t = g(t)
@@ -34,20 +32,20 @@ def T(k, t):
 
 
 def gc(j):
-    """reflected Gray code of j as an integer: bit k-1 is gc_k(j) = j_{k-1} XOR j_k"""
+    """Reflected binary Gray code of j as an integer (bit k - 1 is gc_k(j))."""
     return j ^ (j >> 1)
 
 
 def gc_bits(j, n):
-    """(gc_1(j), ..., gc_n(j))"""
+    """Return [gc_1(j), ..., gc_n(j)] in {0, 1}^n (as in Section V-A and Fig. 1)."""
     v = gc(j)
     return [(v >> (k - 1)) & 1 for k in range(1, n + 1)]
 
 
-def atom(n, x):
-    """(j, T~_j(x)) for x in [0,1]: the atomic interval index (j = 2^n - 1 at x = 1) and the
-    atomic tent value 2^{n+1} dist(x, 2^-n Z)."""
+def subinterval_tent(n, x):
+    """Return (j, T_tilde_j(x)) for x in [0, 1], with j = 2^n - 1 at x = 1."""
     x = Fr(x)
+    assert 0 <= x <= 1
     N = 1 << n
     j = min(int(x * N), N - 1)
     return j, (1 << (n + 1)) * min(x - Fr(j, N), Fr(j + 1, N) - x)
@@ -55,50 +53,60 @@ def atom(n, x):
 
 @dataclass
 class Encoder:
+    """Gray-code encoder E_n along with neuron indices in each hidden layer."""
+
     n: int
-    net: object          # ReLUNet (hidden layers 1..n+1, output (chi_1..chi_n, T_{n+1}))
-    builder: object      # SparseBuilder (to append layers, e.g. the MAX-CUT networks of maxcut.py)
-    main: dict           # main[l] = (index of a_l, index of c_l) in hidden layer l
-    chain: dict          # chain[k][l] = (index of a, index of c) of bit k's pair in layer l
+    net: object          # ReLUNet with n + 1 hidden layers and output (chi_1..chi_n, T_{n+1})
+    builder: object      # SparseBuilder holding hidden layers 1..n+1
+    main: dict           # main[l] = (idx_a, idx_e) of main tent pair in hidden layer l
+    chain: dict          # chain[k][l] = (idx_a, idx_e) of bit k's pair in hidden layer l
+    readout: dict        # readout[k] (1..n) -> chi_k dict; readout[n+1] -> T_{n+1} dict
 
 
 def build_encoder(n):
+    """Build the (n + 1)-hidden-layer ReLU network realizing E_n from the proof of Lemma 3."""
     assert n >= 1
     sb = SparseBuilder(1)
     main = {}
     chain = {k: {} for k in range(1, n + 1)}
     for l in range(1, n + 2):
-        L = []
+        layer = []
         if l == 1:
             src = {0: 2}
         else:
-            ia, ic = main[l - 1]
-            src = {ia: 2, ic: -4}
-        main[l] = (len(L), len(L) + 1)
-        L += [(dict(src), 0), (dict(src), -1)]
+            ia, ie = main[l - 1]
+            src = {ia: 2, ie: -4}
+        main[l] = (len(layer), len(layer) + 1)
+        layer += [(dict(src), 0), (dict(src), -1)]
         for k in range(1, n + 1):
-            first = n - k + 2
-            if l < first:
+            start_layer = n - k + 2
+            if l < start_layer:
                 continue
-            if l == first:
-                s = {main[l - 1][1]: 2}          # reads r_k = c_{n-k+1}
+            if l == start_layer:
+                s = {main[l - 1][1]: 2}            # reads r_k = e_{n-k+1} = ReLU(2 T_{n-k} - 1)
             else:
-                pa, pc = chain[k][l - 1]
-                s = {pa: 2, pc: -4}
-            chain[k][l] = (len(L), len(L) + 1)
-            L += [(dict(s), 0), (dict(s), -1)]
-        sb.add_layer(L)
+                pa, pe = chain[k][l - 1]
+                s = {pa: 2, pe: -4}
+            chain[k][l] = (len(layer), len(layer) + 1)
+            layer += [(dict(s), 0), (dict(s), -1)]
+        sb.add_layer(layer)
+
+    readout = {}
     out = []
     for k in range(1, n + 1):
-        ia, ic = chain[k][n + 1]
-        out.append(({ia: 1, ic: -2}, 0))           # chi_k
-    ia, ic = main[n + 1]
-    out.append(({ia: 1, ic: -2}, 0))               # T_{n+1}
+        ia, ie = chain[k][n + 1]
+        rd = {ia: 1, ie: -2}
+        readout[k] = rd
+        out.append((dict(rd), 0))                  # chi_k = a - 2 e
+    ia, ie = main[n + 1]
+    rd_t = {ia: 1, ie: -2}
+    readout[n + 1] = rd_t
+    out.append((dict(rd_t), 0))                    # T_{n+1} = a - 2 e
     sb.out = out
-    return Encoder(n=n, net=sb.to_net(), builder=sb, main=main, chain=chain)
+    return Encoder(n=n, net=sb.to_net(), builder=sb, main=main, chain=chain, readout=readout)
 
 
 def encoder_formula(n, x):
-    """Right-hand side of (9) (eq:enc): T~_j(x) (gc(j), 1) for x in I_j (x in [0,1])."""
-    j, t = atom(n, x)
+    """Evaluate the right-hand side of (9): T_tilde_j(x) * (gc(j), 1) for x in [0, 1]."""
+    j, t = subinterval_tent(n, x)
     return [b * t for b in gc_bits(j, n)] + [t]
